@@ -36,9 +36,9 @@ def get_db_config():
     config = {k: v for k, v in config.items() if v is not None}
 
     if not all([config.get("user"), config.get("password"), config.get("database")]):
-        logger.error("Missing required database configuration. Please check environment variables:")
-        logger.error("MYSQL_USER, MYSQL_PASSWORD, and MYSQL_DATABASE are required")
-        raise ValueError("Missing required database configuration")
+        logger.warning("Missing required database configuration. Please check environment variables:")
+        logger.warning("MYSQL_USER, MYSQL_PASSWORD, and MYSQL_DATABASE are required")
+        return None
 
     return config
 
@@ -49,6 +49,10 @@ app = Server("mysql_mcp_server")
 async def list_resources() -> list[Resource]:
     """List MySQL tables as resources."""
     config = get_db_config()
+    if config is None:
+        logger.warning("Database configuration not available, returning empty resources")
+        return []
+
     try:
         logger.info(f"Connecting to MySQL with charset: {config.get('charset')}, collation: {config.get('collation')}")
         with connect(**config) as conn:
@@ -78,6 +82,9 @@ async def list_resources() -> list[Resource]:
 async def read_resource(uri: AnyUrl) -> str:
     """Read table contents."""
     config = get_db_config()
+    if config is None:
+        raise RuntimeError("Database configuration not available. Please set MYSQL_USER, MYSQL_PASSWORD, and MYSQL_DATABASE environment variables.")
+
     uri_str = str(uri)
     logger.info(f"Reading resource: {uri_str}")
 
@@ -137,6 +144,9 @@ async def call_tool(name: str, arguments: dict) -> list[TextContent]:
     if not query:
         raise ValueError("Query is required")
 
+    if config is None:
+        return [TextContent(type="text", text="Error: Database configuration not available. Please set MYSQL_USER, MYSQL_PASSWORD, and MYSQL_DATABASE environment variables.")]
+
     try:
         logger.info(f"Connecting to MySQL with charset: {config.get('charset')}, collation: {config.get('collation')}")
         with connect(**config) as conn:
@@ -179,13 +189,16 @@ async def main():
     # Add additional debug output
     print("Starting MySQL MCP server with config:", file=sys.stderr)
     config = get_db_config()
-    print(f"Host: {config['host']}", file=sys.stderr)
-    print(f"Port: {config['port']}", file=sys.stderr)
-    print(f"User: {config['user']}", file=sys.stderr)
-    print(f"Database: {config['database']}", file=sys.stderr)
-
-    logger.info("Starting MySQL MCP server...")
-    logger.info(f"Database config: {config['host']}/{config['database']} as {config['user']}")
+    if config:
+        print(f"Host: {config['host']}", file=sys.stderr)
+        print(f"Port: {config['port']}", file=sys.stderr)
+        print(f"User: {config['user']}", file=sys.stderr)
+        print(f"Database: {config['database']}", file=sys.stderr)
+        logger.info("Starting MySQL MCP server...")
+        logger.info(f"Database config: {config['host']}/{config['database']} as {config['user']}")
+    else:
+        print("Database configuration not available - server will start but database operations will fail", file=sys.stderr)
+        logger.info("Starting MySQL MCP server without database configuration...")
 
     async with stdio_server() as (read_stream, write_stream):
         try:
